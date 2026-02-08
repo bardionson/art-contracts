@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Balloons In The Sky - Owner Dashboard</title>
+    <script src="https://cdn.ethers.io/lib/ethers-5.7.umd.min.js" type="application/javascript"></script>
+    <style>
+        body { font-family: 'Courier New', monospace; background: #f4f4f4; padding: 20px; max-width: 600px; margin: auto; }
+        .card { background: white; padding: 20px; margin-bottom: 20px; border: 2px solid #000; box-shadow: 4px 4px 0px #000; }
+        h2 { border-bottom: 2px solid #000; padding-bottom: 10px; margin-top: 0; }
+        label { display: block; margin-top: 10px; font-weight: bold; }
+        input, select { width: 100%; padding: 10px; margin-top: 5px; border: 1px solid #000; font-family: inherit; }
+        button { background: #000; color: #fff; padding: 10px 20px; border: none; cursor: pointer; font-family: inherit; font-weight: bold; margin-top: 15px; width: 100%; }
+        button:hover { background: #333; }
+        .status { margin-top: 10px; padding: 10px; background: #e0e0e0; font-size: 0.9em; word-break: break-all; }
+    </style>
+</head>
+<body>
+
+    <h1>🎈 Balloons Controller</h1>
+    
+    <div class="card">
+        <h2>1. Connection</h2>
+        <button onclick="connectWallet()">Connect Wallet</button>
+        <div id="walletAddress" class="status">Not Connected</div>
+        <div id="tbaStatus" class="status">TBA Address: Loading...</div>
+    </div>
+
+    <div class="card">
+        <h2>2. Machine Visuals</h2>
+        
+        <label>Model Type</label>
+        <select id="modelType">
+            <option value="0">Digital</option>
+            <option value="1">Film</option>
+            <option value="2">Fire</option>
+            <option value="3">Mixed</option>
+            <option value="4">Bone</option>
+        </select>
+
+        <label>Temperature (0-100)</label>
+        <input type="number" id="tempInput" value="50">
+
+        <label>Speed (0-100)</label>
+        <input type="number" id="speedInput" value="10">
+
+        <button onclick="updateConfig()">🚀 Update Machine</button>
+    </div>
+
+    <div class="card">
+        <h2>3. Governance</h2>
+        <p>If the artist has proposed new revenue splits, click here to accept them.</p>
+        <button onclick="acceptTerms()">✅ Accept New Terms</button>
+    </div>
+
+    <div class="card">
+        <h2>4. Treasury</h2>
+        <p>Withdraw any operating capital (ETH) left in the Manager contract.</p>
+        <button onclick="withdrawFunds()">💰 Withdraw Funds</button>
+    </div>
+
+    <script>
+        // --- CONFIGURATION: REPLACE THESE ---
+        const BALLOONS_MANAGER_ADDRESS = "0xYOUR_MANAGER_CONTRACT_ADDRESS";
+        const TBA_ADDRESS = "0xYOUR_TBA_ADDRESS"; // The address of the Token Bound Account
+        
+        // --- ABIs (Minimal interfaces needed) ---
+        const MANAGER_ABI = [
+            "function setMachineConfig(uint8 _model, uint256 _temp, uint256 _speed) external",
+            "function acceptTerms() external",
+            "function withdrawMachineBalance() external"
+        ];
+
+        // Standard ERC-6551 Account Interface
+        const TBA_ABI = [
+            "function execute(address to, uint256 value, bytes calldata data, uint8 operation) external payable returns (bytes memory)"
+        ];
+
+        let provider, signer;
+
+        async function connectWallet() {
+            if (!window.ethereum) return alert("Please install MetaMask!");
+            provider = new ethers.providers.Web3Provider(window.ethereum);
+            await provider.send("eth_requestAccounts", []);
+            signer = provider.getSigner();
+            const address = await signer.getAddress();
+            document.getElementById("walletAddress").innerText = "Connected: " + address;
+            document.getElementById("tbaStatus").innerText = "Controlling TBA: " + TBA_ADDRESS;
+        }
+
+        // --- CORE FUNCTION: The "Russian Doll" Transaction ---
+        async function sendViaTBA(functionName, args) {
+            if (!signer) return alert("Connect Wallet first!");
+
+            try {
+                // 1. Encode the INNER call (What we want the Manager to do)
+                const managerInterface = new ethers.utils.Interface(MANAGER_ABI);
+                const innerData = managerInterface.encodeFunctionData(functionName, args);
+
+                // 2. Prepare the OUTER call (Telling the TBA to execute it)
+                const tbaContract = new ethers.Contract(TBA_ADDRESS, TBA_ABI, signer);
+                
+                // execute(target, eth_value, data, operation_type)
+                // Target = Manager, Value = 0, Data = innerData, Operation = 0 (Call)
+                const tx = await tbaContract.execute(BALLOONS_MANAGER_ADDRESS, 0, innerData, 0);
+                
+                alert("Transaction Sent! Hash: " + tx.hash);
+                await tx.wait();
+                alert("Confirmed!");
+
+            } catch (err) {
+                console.error(err);
+                alert("Error: " + (err.reason || err.message));
+            }
+        }
+
+        // --- BUTTON HANDLERS ---
+
+        async function updateConfig() {
+            const model = document.getElementById("modelType").value;
+            const temp = document.getElementById("tempInput").value;
+            const speed = document.getElementById("speedInput").value;
+            
+            // Calls setMachineConfig(model, temp, speed)
+            await sendViaTBA("setMachineConfig", [model, temp, speed]);
+        }
+
+        async function acceptTerms() {
+            // Calls acceptTerms()
+            await sendViaTBA("acceptTerms", []);
+        }
+
+        async function withdrawFunds() {
+            // Calls withdrawMachineBalance()
+            await sendViaTBA("withdrawMachineBalance", []);
+        }
+    </script>
+</body>
+</html>
